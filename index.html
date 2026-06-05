@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>탕수육 타이쿤</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            touch-action: none;
+            background-color: #374151;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #game-container {
+            height: 100vh;
+            height: 100dvh;
+        }
+        
+        .fryer { transition: all 0.2s; touch-action: manipulation; }
+        .fryer:active { transform: scale(0.95); }
+        .btn-active:active { transform: scale(0.95); }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .customer-card {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+
+        @keyframes dangerPulse {
+            0% { box-shadow: 0 0 0px 0px rgba(239, 68, 68, 0.7); }
+            50% { box-shadow: 0 0 10px 5px rgba(239, 68, 68, 0.4); }
+            100% { box-shadow: 0 0 0px 0px rgba(239, 68, 68, 0.7); }
+        }
+        .danger-state {
+            border-color: #ef4444 !important;
+            animation: dangerPulse 1.5s infinite;
+        }
+        
+        .progress-bar { transition: width 0.1s linear, background-color 0.2s; }
+    </style>
+</head>
+<body class="flex justify-center items-center font-sans text-gray-800">
+
+    <div id="game-container" class="relative w-full max-w-md bg-orange-50 flex flex-col shadow-2xl overflow-hidden">
+        
+        <!-- 상단 정보 바 -->
+        <div class="h-14 bg-orange-500 text-white flex justify-between items-center px-4 shadow-md z-10 shrink-0">
+            <div class="flex flex-col">
+                <span class="text-xs font-bold opacity-80">LEVEL <span id="level-ui">1</span></span>
+                <span class="text-lg font-bold">SCORE: <span id="score-ui">0</span></span>
+            </div>
+            <div class="text-xl font-bold">
+                생명: <span id="life-ui">❤️❤️❤️</span>
+            </div>
+        </div>
+
+        <!-- 게임 오버 및 시작 화면 오버레이 -->
+        <div id="overlay" class="absolute inset-0 bg-black/80 z-50 flex flex-col justify-center items-center text-white p-6">
+            <h1 id="overlay-title" class="text-5xl font-extrabold mb-4 text-orange-400 drop-shadow-lg text-center leading-tight">탕수육<br>타이쿤</h1>
+            <p id="overlay-desc" class="text-center text-gray-200 mb-8 whitespace-pre-line text-sm bg-black/50 p-4 rounded-xl border border-gray-600">
+                1. 빈 기름통을 눌러 반죽을 넣습니다.
+                2. 노랗게 익으면 눌러서 <span class="text-yellow-400">뒤집습니다.</span>
+                3. 갈색이 되면 눌러서 <span class="text-green-400">건져냅니다.</span>
+                4. 손님이 원하는 개수와 취향(부먹/찍먹)에 맞춰
+                   정확히 서빙하세요! 타이밍을 놓치면 탑니다.
+            </p>
+            <div id="final-score-box" class="hidden text-center mb-6">
+                <p class="text-lg text-gray-300">최종 점수</p>
+                <p class="text-5xl font-bold text-yellow-400" id="final-score">0</p>
+            </div>
+            
+            <button id="start-btn" onpointerdown="startGame()" class="bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 px-10 rounded-full text-xl shadow-lg btn-active mb-4">
+                게임 시작
+            </button>
+            <button id="share-btn" onpointerdown="openShareModal()" class="hidden bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-full text-lg shadow-lg btn-active">
+                점수 자랑하기
+            </button>
+        </div>
+
+        <!-- 자랑하기 모달 창 -->
+        <div id="share-modal" class="absolute inset-0 bg-black/80 z-[60] hidden flex flex-col justify-end">
+            <div class="bg-white rounded-t-3xl p-6 flex flex-col gap-4 transform transition-transform translate-y-0 pb-10">
+                <div class="flex justify-between items-center mb-2">
+                    <h2 class="text-xl font-bold text-gray-800">내 점수 자랑하기</h2>
+                    <button onpointerdown="closeShareModal()" class="text-gray-500 hover:text-gray-800 text-2xl font-bold p-2">&times;</button>
+                </div>
+                
+                <button onpointerdown="shareNative()" class="bg-yellow-400 hover:bg-yellow-500 text-black font-bold py-3 rounded-xl flex items-center justify-center gap-2 shadow-sm btn-active">
+                    📱 카톡 / 문자 / SNS
+                </button>
+                <button onpointerdown="shareTwitter()" class="bg-black hover:bg-gray-800 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 shadow-sm btn-active">
+                    𝕏 트위터 공유
+                </button>
+                <button onpointerdown="shareClipboard()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-3 rounded-xl flex items-center justify-center gap-2 shadow-sm btn-active">
+                    📋 텍스트 복사
+                </button>
+            </div>
+        </div>
+
+        <!-- 손님 대기열 영역 -->
+        <div class="h-40 bg-white shadow-inner p-2 overflow-x-hidden flex items-end gap-2 shrink-0 border-b-4 border-orange-200 relative" id="customer-queue">
+        </div>
+
+        <!-- 메인 조리 영역 (튀김기 갭을 줄여 터치 영역 확보) -->
+        <div class="flex-grow bg-gray-200 p-2 grid grid-cols-4 gap-1 content-center overflow-y-auto" id="fryers-container">
+        </div>
+
+        <!-- 하단 서빙 영역 -->
+        <div class="h-44 bg-orange-100 border-t-4 border-orange-300 p-3 flex flex-col shrink-0">
+            <div class="flex justify-between items-center mb-3">
+                <div class="flex-grow bg-white rounded-lg h-16 shadow-inner border-2 border-orange-200 flex items-center px-2 overflow-hidden relative">
+                    <div id="plate-items" class="flex gap-1 text-2xl"></div>
+                    <div class="absolute right-2 bottom-1 text-xs text-gray-400 font-bold"><span id="plate-count">0</span>/12</div>
+                </div>
+                <!-- onpointerdown으로 터치 반응성 극대화 -->
+                <button onpointerdown="trashPlate()" class="ml-2 bg-red-500 text-white p-3 rounded-xl shadow btn-active text-2xl flex-shrink-0">
+                    🗑️
+                </button>
+            </div>
+
+            <!-- 서빙 버튼 색상 명확히 구분 -->
+            <div class="flex gap-3 h-16">
+                <button onpointerdown="serve('부먹')" class="flex-1 bg-red-500 text-white font-bold rounded-xl text-xl shadow-md border-b-4 border-red-700 btn-active flex items-center justify-center gap-1">
+                    🍛 부먹
+                </button>
+                <button onpointerdown="serve('찍먹')" class="flex-1 bg-blue-500 text-white font-bold rounded-xl text-xl shadow-md border-b-4 border-blue-700 btn-active flex items-center justify-center gap-1">
+                    🥢 찍먹
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let score = 0;
+        let life = 3;
+        let level = 1;
+        let isGameOver = true;
+        let plateCount = 0;
+        let fryers = Array(8).fill(null).map(() => ({ state: 'empty', progress: 0 }));
+        let customers = [];
+        let gameLoopInterval;
+        let customerSpawnInterval;
+
+        // 난이도 설정 (여유로운 세팅)
+        const BASE_SPAWN_RATE = 7000;
+        const BASE_PATIENCE = 15000;
+
+        const scoreUI = document.getElementById('score-ui');
+        const lifeUI = document.getElementById('life-ui');
+        const levelUI = document.getElementById('level-ui');
+        const overlay = document.getElementById('overlay');
+        const finalScoreBox = document.getElementById('final-score-box');
+        const startBtn = document.getElementById('start-btn');
+        const shareBtn = document.getElementById('share-btn');
+        const shareModal = document.getElementById('share-modal');
+
+        function initFryers() {
+            const container = document.getElementById('fryers-container');
+            container.innerHTML = '';
+            fryers.forEach((_, index) => {
+                const fryerDiv = document.createElement('div');
+                // 터치 감도를 위해 onpointerdown 사용 및 겹치는 요소의 pointer-events 차단
+                fryerDiv.className = 'fryer bg-gray-800 rounded-lg aspect-square border-4 border-gray-600 flex flex-col justify-center items-center relative overflow-hidden cursor-pointer touch-manipulation';
+                fryerDiv.onpointerdown = (e) => { 
+                    e.preventDefault(); // 기본 터치 동작 방지
+                    handleFryerClick(index); 
+                };
+                
+                const emoji = document.createElement('div');
+                emoji.id = `fryer-emoji-${index}`;
+                emoji.className = 'text-4xl absolute z-10 transition-transform pointer-events-none';
+                emoji.innerText = '🕳️';
+                
+                const text = document.createElement('div');
+                text.id = `fryer-text-${index}`;
+                text.className = 'text-white text-xs font-bold absolute bottom-6 z-10 text-center bg-black/50 px-1 rounded shadow-sm pointer-events-none';
+                text.innerText = '';
+                text.style.display = 'none';
+
+                const barBg = document.createElement('div');
+                barBg.className = 'absolute bottom-2 w-3/4 h-2 bg-gray-700 rounded-full overflow-hidden z-10 pointer-events-none';
+                barBg.style.display = 'none';
+                barBg.id = `fryer-barbg-${index}`;
+
+                const bar = document.createElement('div');
+                bar.id = `fryer-bar-${index}`;
+                bar.className = 'progress-bar h-full w-0 bg-white pointer-events-none';
+
+                barBg.appendChild(bar);
+                fryerDiv.appendChild(emoji);
+                fryerDiv.appendChild(text);
+                fryerDiv.appendChild(barBg);
+                container.appendChild(fryerDiv);
+            });
+        }
+
+        function startGame() {
+            score = 0;
+            life = 3;
+            level = 1;
+            plateCount = 0;
+            isGameOver = false;
+            customers = [];
+            fryers.forEach(f => { f.state = 'empty'; f.progress = 0; });
+            
+            updateUI();
+            updatePlateUI();
+            initFryers();
+            renderCustomers();
+            
+            overlay.classList.add('hidden');
+            finalScoreBox.classList.add('hidden');
+            startBtn.innerText = '다시 시작';
+            shareBtn.classList.add('hidden');
+            
+            spawnCustomer();
+            
+            clearInterval(gameLoopInterval);
+            gameLoopInterval = setInterval(gameLoop, 100);
+        }
+
+        function gameOver() {
+            isGameOver = true;
+            clearInterval(gameLoopInterval);
+            clearTimeout(customerSpawnInterval);
+            
+            overlay.classList.remove('hidden');
+            document.getElementById('overlay-title').innerText = '영업 종료!';
+            document.getElementById('overlay-desc').innerText = '';
+            finalScoreBox.classList.remove('hidden');
+            document.getElementById('final-score').innerText = score;
+            startBtn.innerText = '다시 시작';
+            shareBtn.classList.remove('hidden');
+        }
+
+        function updateUI() {
+            scoreUI.innerText = score;
+            levelUI.innerText = level;
+            lifeUI.innerText = '❤️'.repeat(life) + '🖤'.repeat(3 - life);
+            
+            const newLevel = Math.floor(score / 1000) + 1;
+            if (newLevel > level) {
+                level = newLevel;
+                levelUI.innerText = level;
+                showMessage("🔥 레벨 업! 주문량이 늘어납니다!");
+            }
+        }
+
+        function showMessage(msg) {
+            const msgEl = document.createElement('div');
+            msgEl.className = 'absolute top-1/3 left-1/2 transform -translate-x-1/2 bg-black/80 text-white px-6 py-3 rounded-full font-bold text-lg z-50 pointer-events-none transition-opacity duration-1000 w-max shadow-lg border border-gray-600';
+            msgEl.innerText = msg;
+            document.getElementById('game-container').appendChild(msgEl);
+            
+            setTimeout(() => {
+                msgEl.style.opacity = '0';
+                setTimeout(() => msgEl.remove(), 1000);
+            }, 1000);
+        }
+
+        function handleFryerClick(index) {
+            if (isGameOver) return;
+            const fryer = fryers[index];
+
+            if (fryer.state === 'empty') {
+                fryer.state = 'raw';
+                fryer.progress = 0;
+            } else if (fryer.state === 'cooking') {
+                fryer.state = 'cooked';
+                fryer.progress = 0;
+            } else if (fryer.state === 'done') {
+                if (plateCount < 12) {
+                    fryer.state = 'empty';
+                    fryer.progress = 0;
+                    plateCount++;
+                    updatePlateUI();
+                } else {
+                    showMessage("⚠️ 접시가 꽉 찼습니다!");
+                }
+            } else if (fryer.state === 'burnt') {
+                fryer.state = 'empty';
+                fryer.progress = 0;
+                addScore(-10);
+            }
+            updateFryerUI(index);
+        }
+
+        function gameLoop() {
+            if (isGameOver) return;
+
+            fryers.forEach((fryer, index) => {
+                if (fryer.state === 'empty') return;
+
+                // 조작 여유시간 5초 (스피드 2.0)
+                const speed = 2.0; 
+                fryer.progress += speed;
+
+                if (fryer.state === 'raw' && fryer.progress >= 100) {
+                    fryer.state = 'cooking';
+                    fryer.progress = 0;
+                } else if (fryer.state === 'cooking' && fryer.progress >= 100) {
+                    fryer.state = 'burnt';
+                    fryer.progress = 0;
+                } else if (fryer.state === 'cooked' && fryer.progress >= 100) {
+                    fryer.state = 'done';
+                    fryer.progress = 0;
+                } else if (fryer.state === 'done' && fryer.progress >= 100) {
+                    fryer.state = 'burnt';
+                    fryer.progress = 0;
+                }
+
+                updateFryerUI(index);
+            });
+
+            let customerLeft = false;
+            customers.forEach(c => {
+                const dropRate = 2 + (level * 0.3); // 인내심 감소율 완화
+                c.patience -= dropRate;
+                if (c.patience <= 0) {
+                    customerLeft = true;
+                }
+            });
+
+            if (customerLeft) {
+                customers = customers.filter(c => c.patience > 0);
+                life--;
+                updateUI();
+                renderCustomers();
+                if (life <= 0) gameOver();
+            } else {
+                updateCustomerPatienceUI();
+            }
+        }
+
+        function updateFryerUI(index) {
+            const fryer = fryers[index];
+            const emoji = document.getElementById(`fryer-emoji-${index}`);
+            const text = document.getElementById(`fryer-text-${index}`);
+            const barBg = document.getElementById(`fryer-barbg-${index}`);
+            const bar = document.getElementById(`fryer-bar-${index}`);
+
+            if (fryer.state === 'empty') {
+                emoji.innerText = '🕳️';
+                emoji.style.transform = 'scale(1)';
+                text.style.display = 'none';
+                barBg.style.display = 'none';
+            } else {
+                barBg.style.display = 'block';
+                bar.style.width = `${Math.min(fryer.progress, 100)}%`;
+                
+                if (fryer.state === 'raw') {
+                    emoji.innerText = '⚪';
+                    text.style.display = 'none';
+                    bar.style.backgroundColor = '#ffffff';
+                } else if (fryer.state === 'cooking') {
+                    emoji.innerText = '🟡';
+                    text.style.display = 'block';
+                    text.innerText = '뒤집기!';
+                    text.style.color = '#fef08a';
+                    bar.style.backgroundColor = '#ef4444';
+                } else if (fryer.state === 'cooked') {
+                    emoji.innerText = '🟡';
+                    text.style.display = 'none';
+                    bar.style.backgroundColor = '#f97316';
+                } else if (fryer.state === 'done') {
+                    emoji.innerText = '🧆';
+                    emoji.style.transform = 'scale(1.2)';
+                    text.style.display = 'block';
+                    text.innerText = '건져요!';
+                    text.style.color = '#4ade80';
+                    bar.style.backgroundColor = '#ef4444';
+                } else if (fryer.state === 'burnt') {
+                    emoji.innerText = '⚫';
+                    emoji.style.transform = 'scale(1)';
+                    text.style.display = 'block';
+                    text.innerText = '버려!';
+                    text.style.color = '#ef4444';
+                    barBg.style.display = 'none';
+                }
+            }
+        }
+
+        function updatePlateUI() {
+            const plate = document.getElementById('plate-items');
+            plate.innerHTML = '🧆'.repeat(plateCount);
+            document.getElementById('plate-count').innerText = plateCount;
+        }
+
+        function trashPlate() {
+            if (isGameOver || plateCount === 0) return;
+            addScore(-10);
+            plateCount = 0;
+            updatePlateUI();
+        }
+
+        function serve(sauceType) {
+            if (isGameOver || customers.length === 0) return;
+
+            const targetCustomer = customers[0];
+            
+            if (targetCustomer.count === plateCount && targetCustomer.type === sauceType) {
+                const baseScore = targetCustomer.count * 20;
+                const bonus = Math.floor(targetCustomer.patience / 10);
+                addScore(baseScore + bonus + 50);
+                
+                createParticles('✨');
+
+                customers.shift();
+                plateCount = 0;
+                updatePlateUI();
+                renderCustomers();
+            } else {
+                addScore(-50);
+                showMessage("❌ 주문이 틀렸습니다!");
+                plateCount = 0;
+                updatePlateUI();
+                
+                const firstCard = document.querySelector('.customer-card');
+                if(firstCard) {
+                    firstCard.style.transform = 'translateX(5px)';
+                    setTimeout(() => firstCard.style.transform = 'translateX(-5px)', 50);
+                    setTimeout(() => firstCard.style.transform = 'translateX(0)', 100);
+                }
+            }
+        }
+
+        function addScore(amount) {
+            score += amount;
+            if (score < 0) score = 0;
+            updateUI();
+            
+            const scoreDisplay = document.getElementById('score-ui');
+            scoreDisplay.style.color = amount > 0 ? '#4ade80' : '#ef4444';
+            scoreDisplay.style.transform = 'scale(1.5)';
+            setTimeout(() => {
+                scoreDisplay.style.color = 'white';
+                scoreDisplay.style.transform = 'scale(1)';
+            }, 300);
+        }
+
+        function spawnCustomer() {
+            if (isGameOver) return;
+
+            if (customers.length < 5) {
+                const types = ['부먹', '찍먹'];
+                
+                // 난이도 전면 하향: 초반엔 1~2개로 시작해 천천히 증가
+                let minCount = 1;
+                let maxCount = 2;
+                
+                if (level === 2) {
+                    minCount = 1; maxCount = 3;
+                } else if (level === 3) {
+                    minCount = 2; maxCount = 3;
+                } else if (level >= 4) {
+                    minCount = Math.min(2 + Math.floor((level - 4) / 2), 4);
+                    maxCount = Math.min(4 + Math.floor((level - 4) / 2), 8);
+                }
+                
+                const count = Math.floor(Math.random() * (maxCount - minCount + 1)) + minCount;
+                
+                customers.push({
+                    type: types[Math.floor(Math.random() * types.length)],
+                    count: count,
+                    patience: 1000,
+                    maxPatience: 1000
+                });
+                renderCustomers();
+            }
+
+            // 스폰 딜레이 계산 (초반엔 여유롭게, 뒤로 갈수록 빨라짐)
+            const nextSpawn = Math.max(2500, BASE_SPAWN_RATE - (level * 300)) + Math.random() * 2500;
+            customerSpawnInterval = setTimeout(spawnCustomer, nextSpawn);
+        }
+
+        function renderCustomers() {
+            const queue = document.getElementById('customer-queue');
+            
+            while (queue.children.length > customers.length) {
+                queue.removeChild(queue.lastChild);
+            }
+
+            customers.forEach((customer, index) => {
+                let card = queue.children[index];
+                
+                if (!card) {
+                    card = document.createElement('div');
+                    card.className = 'customer-card bg-white border-2 rounded-xl p-2 flex flex-col items-center justify-between w-20 h-32 shrink-0 shadow-md relative';
+                    
+                    const speechBubble = document.createElement('div');
+                    speechBubble.className = 'speech-bubble bg-gray-100 rounded-lg p-1 text-[10px] font-bold text-center w-full mb-1 leading-tight';
+                    
+                    const face = document.createElement('div');
+                    face.className = 'text-3xl mb-1';
+                    face.innerText = ['👨', '👩', '👴', '👱‍♂️', '👧'][Math.floor(Math.random() * 5)];
+
+                    const pBarBg = document.createElement('div');
+                    pBarBg.className = 'w-full h-2 bg-gray-200 rounded-full overflow-hidden mt-auto';
+                    const pBar = document.createElement('div');
+                    pBar.className = 'patience-bar h-full bg-green-500 transition-all duration-100 linear';
+                    pBar.style.width = '100%';
+
+                    const targetArrow = document.createElement('div');
+                    targetArrow.className = 'target-arrow absolute -top-4 text-red-500 font-bold text-lg animate-bounce hidden';
+                    targetArrow.innerText = '▼';
+
+                    pBarBg.appendChild(pBar);
+                    card.appendChild(targetArrow);
+                    card.appendChild(speechBubble);
+                    card.appendChild(face);
+                    card.appendChild(pBarBg);
+                    queue.appendChild(card);
+                }
+
+                // 말풍선 내용 및 명확한 색상 적용 (부먹: 빨강, 찍먹: 파랑)
+                const bubble = card.querySelector('.speech-bubble');
+                const typeColor = customer.type === '부먹' ? 'text-red-600' : 'text-blue-600';
+                const typeIcon = customer.type === '부먹' ? '🍛' : '🥢';
+                bubble.innerHTML = `<span class="${typeColor} font-extrabold text-[11px]">${customer.type}${typeIcon}</span><br><span class="text-xs">${customer.count}개</span>`;
+                
+                const arrow = card.querySelector('.target-arrow');
+                if (index === 0) {
+                    card.classList.add('border-orange-500', 'bg-orange-50');
+                    arrow.classList.remove('hidden');
+                } else {
+                    card.classList.remove('border-orange-500', 'bg-orange-50', 'danger-state');
+                    arrow.classList.add('hidden');
+                }
+            });
+            updateCustomerPatienceUI();
+        }
+
+        function updateCustomerPatienceUI() {
+            const queue = document.getElementById('customer-queue');
+            customers.forEach((customer, index) => {
+                const card = queue.children[index];
+                if(!card) return;
+
+                const bar = card.querySelector('.patience-bar');
+                const percent = (customer.patience / customer.maxPatience) * 100;
+                bar.style.width = `${percent}%`;
+
+                if (percent > 50) {
+                    bar.style.backgroundColor = '#22c55e';
+                    card.classList.remove('danger-state');
+                } else if (percent > 25) {
+                    bar.style.backgroundColor = '#eab308';
+                    card.classList.remove('danger-state');
+                } else {
+                    bar.style.backgroundColor = '#ef4444';
+                    card.classList.add('danger-state');
+                }
+            });
+        }
+
+        function createParticles(emoji) {
+            const container = document.getElementById('game-container');
+            for(let i=0; i<5; i++) {
+                const p = document.createElement('div');
+                p.innerText = emoji;
+                p.className = 'absolute text-2xl pointer-events-none z-50';
+                p.style.left = '50%';
+                p.style.top = '70%';
+                p.style.transition = 'all 0.5s ease-out';
+                p.style.transform = `translate(-50%, -50%) rotate(${Math.random()*90-45}deg)`;
+                
+                container.appendChild(p);
+                
+                setTimeout(() => {
+                    const tx = (Math.random() - 0.5) * 200;
+                    const ty = -100 - Math.random() * 100;
+                    p.style.transform = `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px)) rotate(${Math.random()*360}deg)`;
+                    p.style.opacity = '0';
+                }, 50);
+                
+                setTimeout(() => p.remove(), 550);
+            }
+        }
+
+        function getShareText() {
+            return `[탕수육 타이쿤] 🥟\n내 최고 기록: ${score}점 (레벨 ${level})\n당신의 튀김 실력을 보여주세요!`;
+        }
+
+        function openShareModal() {
+            shareModal.classList.remove('hidden');
+            setTimeout(() => {
+                shareModal.querySelector('div').classList.remove('translate-y-full');
+            }, 10);
+        }
+
+        function closeShareModal() {
+            shareModal.querySelector('div').classList.add('translate-y-full');
+            setTimeout(() => {
+                shareModal.classList.add('hidden');
+            }, 300);
+        }
+
+        async function shareNative() {
+            const shareData = {
+                title: '탕수육 타이쿤 기록!',
+                text: getShareText(),
+                url: window.location.href
+            };
+
+            if (navigator.share) {
+                try {
+                    await navigator.share(shareData);
+                    closeShareModal();
+                } catch (err) {
+                    console.log('공유 취소 또는 에러:', err);
+                }
+            } else {
+                alert("현재 브라우저에서는 기본 공유 기능을 지원하지 않습니다.\n'텍스트 복사'를 이용해주세요!");
+            }
+        }
+
+        function shareTwitter() {
+            const text = encodeURIComponent(getShareText());
+            const url = encodeURIComponent(window.location.href);
+            window.open(`https://twitter.com/intent/tweet?text=${text}&url=${url}`, '_blank');
+            closeShareModal();
+        }
+
+        function shareClipboard() {
+            const textToCopy = getShareText() + "\n" + window.location.href;
+            
+            const textArea = document.createElement("textarea");
+            textArea.value = textToCopy;
+            document.body.appendChild(textArea);
+            textArea.select();
+            textArea.setSelectionRange(0, 99999);
+            
+            try {
+                document.execCommand('copy');
+                alert("기록이 복사되었습니다! 원하는 곳에 붙여넣기 하세요.");
+                closeShareModal();
+            } catch (err) {
+                alert("복사에 실패했습니다. 브라우저 설정을 확인해주세요.");
+            }
+            document.body.removeChild(textArea);
+        }
+
+        initFryers();
+    </script>
+</body>
+</html>
